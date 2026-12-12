@@ -404,22 +404,26 @@ class UiScalePanel:
         layout.addLayout(btn_row)
 
     def _populate_fonts(self, refresh=False):
+        family = self.font_combo.currentData() if refresh else self._saved_state.family
         self.font_combo.blockSignals(True)
         try:
             self.font_combo.clear()
             for option in self.font_catalog.options(self._tr("system_default"), refresh=refresh):
                 self.font_combo.addItem(option.label, option.family or None)
 
-            saved_family = self._saved_state.family
-            if saved_family:
-                idx = self.font_combo.findData(saved_family)
+            if family:
+                idx = self.font_combo.findData(family)
                 if idx >= 0:
                     self.font_combo.setCurrentIndex(idx)
         finally:
             self.font_combo.blockSignals(False)
 
     def _open_fonts_dir(self):
-        self.font_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.font_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            _log_warning(f"Cannot open {self.font_dir}: {error}")
+            return
         url = self.QtCore.QUrl.fromLocalFile(str(self.font_dir))
         self.QtGui.QDesktopServices.openUrl(url)
 
@@ -946,6 +950,10 @@ def close_plugin():
     _STARTUP_FIRST_RUN = False
     _disconnect_gui_ready_refresh()
     _disconnect_painter_events()
+    if _is_qt_object_alive(_DOCK):
+        _DOCK.topLevelChanged.disconnect(_on_dock_floating_changed)
+        _DOCK.visibilityChanged.disconnect(_on_dock_visibility_changed)
+        _DOCK.toggleViewAction().toggled.disconnect(_on_dock_toggle_requested)
     if _PANEL is not None:
         _PANEL.close()
         _PANEL = None
@@ -956,9 +964,14 @@ def close_plugin():
     sp.logging.info(_TEXT.get(language, _TEXT[_DEFAULT_LANGUAGE])["unloaded"])
 def _connect_floating_resize():
     try:
-        _DOCK.topLevelChanged.connect(lambda floating: _resize_floating_dock() if floating else None)
+        _DOCK.topLevelChanged.connect(_on_dock_floating_changed)
     except Exception:
         pass
+
+
+def _on_dock_floating_changed(floating):
+    if floating:
+        _resize_floating_dock()
 
 
 def _connect_dock_visibility():

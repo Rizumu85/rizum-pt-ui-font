@@ -48,6 +48,10 @@ class FontCatalogTests(unittest.TestCase):
         self.assertTrue(self.catalog.contains_family("C"))
         self.assertEqual(len(self.database.calls), 7)
 
+    def test_a_file_in_place_of_the_folder_does_not_break_startup(self):
+        catalog = FontCatalog(self.root / "notes.txt", self.database)
+        self.assertEqual(len(catalog.options("x")), 1)
+
     def test_missing_folder_yields_only_system_default(self):
         catalog = FontCatalog(self.root / "nope", self.database)
         self.assertEqual(len(catalog.options("x")), 1)

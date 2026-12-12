@@ -112,6 +112,31 @@ class UiScalePanelTests(unittest.TestCase):
         self.assertFalse(self.panel.is_first_run())
         self.assertFalse(self.panel.panel_should_start_visible())
 
+    def test_invalid_saved_scales_do_not_open_dirty(self):
+        for value, expected in (("nan", 1.0), ("inf", 1.0), (0.5, 0.75), (3.0, 2.0)):
+            with self.subTest(value=value):
+                self.settings.setValue("scale", value)
+                self.panel._revert_to_saved()
+                self.assertEqual(self.panel.scale.value(), expected)
+                self.assertFalse(self.panel.save_btn.isDirty())
+
+    def test_browse_logs_an_unusable_font_directory(self):
+        self.panel.font_dir = plugin.Path(self.temp_dir.name) / "fonts"
+        self.panel.font_dir.touch()
+        with mock.patch.object(plugin, "_log_warning") as warning:
+            self.panel._open_fonts_dir()
+        warning.assert_called_once()
+
+    def test_refresh_preserves_the_preview_and_undo(self):
+        panel = self.panel
+        panel.font_combo.setCurrentIndex(panel.font_combo.findData("MiSans"))
+        panel.refresh_btn.click()
+        self.assertEqual(panel._current_state().family, "MiSans")
+        panel.save()
+        self.assertEqual(self.settings.value("font_family"), "MiSans")
+        panel._undo_live()
+        self.assertEqual(panel._current_state().family, "")
+
     def test_missing_saved_font_does_not_open_dirty(self):
         self.settings.setValue("font_family", "Font That Was Deleted")
         self.settings.setValue("scale", 1.0)
@@ -229,6 +254,25 @@ class UiScalePanelTests(unittest.TestCase):
         self.app.processEvents()
         self.assertTrue(bold_label.font().bold())
         self.assertAlmostEqual(plain_label.font().pointSizeF(), base_size, places=2)
+
+    def test_close_without_a_preview_leaves_painters_later_font_alone(self):
+        original = self.app.font()
+        self.addCleanup(self.app.setFont, original)
+        changed = QtGui.QFont(original)
+        changed.setPointSizeF(15)
+        self.app.setFont(changed)
+        self.panel.close()
+        self.assertAlmostEqual(self.app.font().pointSizeF(), 15)
+
+    def test_undo_and_save_of_defaults_restore_the_original_hinting(self):
+        panel = self.panel
+        panel.scale.setValue(1.25)
+        panel._undo_live()
+        self.assertEqual(self.app.font().hintingPreference(), panel.original_font.hintingPreference())
+        panel.scale.setValue(1.25)
+        panel.reset()
+        panel.save()
+        self.assertEqual(self.app.font().hintingPreference(), panel.original_font.hintingPreference())
 
     def test_preview_keeps_painters_size_hierarchy(self):
         panel = self.panel
@@ -770,7 +814,7 @@ class DockVisibilityTests(unittest.TestCase):
 
         self.assertEqual(self.panel.scale.value(), 1.3)
         self.assertTrue(self.panel.save_btn.isDirty())
-        self.assertNotEqual(self.settings.value("panel_visible"), "false")
+        self.assertTrue(plugin._setting_bool(self.settings.value("panel_visible"), True))
 
     def test_minimizing_the_window_keeps_the_live_preview(self):
         self.panel.scale.setValue(1.3)
@@ -782,7 +826,7 @@ class DockVisibilityTests(unittest.TestCase):
         self.app.processEvents()
 
         self.assertEqual(self.panel.scale.value(), 1.3)
-        self.assertNotEqual(self.settings.value("panel_visible"), "false")
+        self.assertTrue(plugin._setting_bool(self.settings.value("panel_visible"), True))
 
     def test_closing_the_dock_reverts_to_saved_state(self):
         self.panel.scale.setValue(1.3)
@@ -794,6 +838,24 @@ class DockVisibilityTests(unittest.TestCase):
         self.assertEqual(self.panel.scale.value(), 1.0)
         self.assertFalse(self.panel.save_btn.isDirty())
         self.assertEqual(plugin._setting_bool(self.settings.value("panel_visible"), True), False)
+
+    def test_old_dock_signals_cannot_change_visibility_after_reload(self):
+        plugin._connect_floating_resize()
+        host = mock.Mock()
+        with mock.patch.dict(sys.modules, {"substance_painter": host}):
+            plugin.close_plugin()
+        with (
+            mock.patch.object(plugin, "_PANEL", self.panel),
+            mock.patch.object(plugin, "_DOCK", self.other),
+            mock.patch.object(plugin, "_STARTUP_SURFACE_READY", True),
+            mock.patch.object(plugin, "_resize_floating_dock") as resize,
+            mock.patch.object(self.panel, "save_panel_visibility") as save,
+        ):
+            self.dock.topLevelChanged.emit(True)
+            self.dock.visibilityChanged.emit(True)
+            self.dock.toggleViewAction().toggled.emit(False)
+            resize.assert_not_called()
+            save.assert_not_called()
 
     def test_deferred_work_does_not_outlive_the_panel(self):
         ran = []

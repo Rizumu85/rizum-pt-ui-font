@@ -202,6 +202,13 @@ class LiveFontWatchTests(unittest.TestCase):
         self.assertTrue(self.watch.awake)
         self.rest()
 
+    def test_a_native_drop_ends_the_panel_drag_without_a_mouse_release(self):
+        self.started_and_resting()
+        self.send(self.panel_window, mouse(QtCore.QEvent.Type.MouseButtonPress, LEFT))
+        self.watch.eventFilter(self.view_window, QtCore.QEvent(QtCore.QEvent.Type.Drop))
+        self.assertTrue(self.watch.awake)
+        self.rest()
+
     def test_a_resized_window_wakes_it(self):
         self.started_and_resting()
         self.send(self.view_window, QtGui.QResizeEvent(QtCore.QSize(300, 200), QtCore.QSize(200, 200)))

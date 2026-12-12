@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 
 _UI_SCALE_PROPERTY = "rizumUiFontScale"
 _BASELINE_FONT_PROPERTY = "rizumUiFontBaseline"
@@ -74,8 +75,9 @@ class QSettingsFontSettings:
         self.settings = settings
 
     def load(self):
+        scale = _coerce_float(self.settings.value("scale", 1.0), 1.0)
         return FontState(
-            scale=_coerce_float(self.settings.value("scale", 1.0), 1.0),
+            scale=max(0.75, min(2.0, scale)) if isfinite(scale) else 1.0,
             family=str(self.settings.value("font_family", "") or ""),
             hinting=_coerce_bool(self.settings.value("hinting_off", True)),
         )
@@ -143,9 +145,13 @@ class QtFontApplier:
 
     def apply_state(self, state):
         state = FontState.from_value(state)
+        if state.is_default():
+            return self.restore_original()
         return self.apply_font(self.build_font(state), state)
 
     def restore_original(self):
+        if self._applied_state.is_default():
+            return True
         return self.apply_font(self.original_font, FontState())
 
     def apply_to_widget(self, widget):
@@ -546,7 +552,7 @@ class FontSession:
         state = FontState.from_value(state)
         if before_apply is not None:
             before_apply(state)
-        self._apply_saved_or_original(state)
+        self.applier.apply_state(state)
         self.seed(state)
         return state
 
@@ -564,12 +570,6 @@ class FontSession:
         self._history = self._history[: self._index + 1]
         self._history.append(state)
         self._index = len(self._history) - 1
-
-    def _apply_saved_or_original(self, state):
-        if state.is_default():
-            self.applier.restore_original()
-        else:
-            self.applier.apply_state(state)
 
 
 def _coerce_float(value, default):

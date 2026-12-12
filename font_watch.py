@@ -215,7 +215,10 @@ class LiveFontWatch(QtCore.QObject):
         elif kind is _WHEEL:
             if watched.objectName() not in VIEW_WINDOWS:
                 self.wake()
-        elif kind is _RESIZE or kind is _DROP:
+        elif kind is _DROP:
+            # A native drag can consume the release before it reaches the window.
+            self.hold(_BUTTON, False)
+        elif kind is _RESIZE:
             self.wake()
         return False
 

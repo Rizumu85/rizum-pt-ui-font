@@ -70,11 +70,13 @@ class FontCatalog:
         return family in self.families()
 
     def _discover_families(self):
-        if not self.font_dir.exists():
+        try:
+            paths = sorted(self.font_dir.iterdir())
+        except OSError:
             return ()
 
         families = []
-        for font_path in sorted(self.font_dir.iterdir()):
+        for font_path in paths:
             if not font_path.is_file() or font_path.suffix.lower() not in FONT_EXTENSIONS:
                 continue
             families.extend(str(family) for family in self.database.families_for_file(font_path))
