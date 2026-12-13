@@ -2568,10 +2568,14 @@ def make_drag_collapsible_group(
         header._rizum_drag_started = True
         header._rizum_press_pos = None
         was_expanded = group.isExpanded()
+        # Counted without itemAt(): a wrapper of a layout item that the
+        # collector frees with the widgets deletes the item under the layout
+        # (heap corruption after PT-PS Bridge's tests, 2026-12-12).
+        content_layout = group._rizum_content_layout
         child_count = sum(
             1
-            for index in range(group._rizum_content_layout.count())
-            if group._rizum_content_layout.itemAt(index).widget() is not None
+            for child in content_layout.parentWidget().children()
+            if child.isWidgetType() and content_layout.indexOf(child) >= 0
         )
         if was_expanded:
             group.setExpanded(False)
